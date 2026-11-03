@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { listFiles, uploadFilesWithProgress } from './services/api';
+import { createFolder, listFiles, uploadFilesWithProgress } from './services/api';
 import { Header } from './components/Header';
 import { FileList } from './components/FileList';
 import { TransferCenter } from './components/TransferCenter';
@@ -274,7 +274,12 @@ const App: React.FC = () => {
   };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const [showUploadMenu, setShowUploadMenu] = useState(false);
+  const [showCreateFolder, setShowCreateFolder] = useState(false);
+  const [folderName, setFolderName] = useState('');
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -344,6 +349,58 @@ const App: React.FC = () => {
       setTimeout(() => loadFiles(), 500);
     }
   }, [currentPath, loadFiles, handleUploadProgress, handleError]);
+
+  useEffect(() => {
+    if (showCreateFolder) {
+      folderInputRef.current?.focus();
+    }
+  }, [showCreateFolder]);
+
+  const openCreateFolder = () => {
+    setShowUploadMenu(false);
+    setFolderName('');
+    setFolderError(null);
+    setShowCreateFolder(true);
+  };
+
+  const closeCreateFolder = () => {
+    if (creatingFolder) return;
+    setShowCreateFolder(false);
+    setFolderName('');
+    setFolderError(null);
+  };
+
+  const submitCreateFolder = async () => {
+    const name = folderName.trim();
+    if (!name) {
+      setFolderError('请输入文件夹名称');
+      return;
+    }
+    if (name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+      setFolderError('文件夹名称不能包含 / 或 \\');
+      return;
+    }
+
+    setCreatingFolder(true);
+    setFolderError(null);
+    try {
+      await createFolder(currentPath, name);
+      setShowCreateFolder(false);
+      setFolderName('');
+      await loadFiles();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '创建失败';
+      if (message.includes('409') || /exist/i.test(message)) {
+        setFolderError('文件夹已存在');
+      } else if (message.includes('400') || /invalid/i.test(message)) {
+        setFolderError('文件夹名称无效');
+      } else {
+        setFolderError(message);
+      }
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
 
   const openFilePicker = () => {
     setShowUploadMenu(false);
@@ -438,13 +495,21 @@ const App: React.FC = () => {
                 <span className="material-symbols-outlined text-xl text-primary">folder</span>
                 上传文件夹
               </button>
+              <button
+                type="button"
+                className="flex items-center gap-3 px-4 py-3 text-left text-sm font-medium text-[#111318] dark:text-white hover:bg-gray-50 dark:hover:bg-white/10 transition-colors border-t border-[#f0f2f4] dark:border-[#2d3748]"
+                onClick={openCreateFolder}
+              >
+                <span className="material-symbols-outlined text-xl text-primary">create_new_folder</span>
+                创建文件夹
+              </button>
             </div>
           )}
           <button
             type="button"
             className="size-14 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all shadow-primary/30"
             onClick={() => setShowUploadMenu((v) => !v)}
-            title={showUploadMenu ? '关闭' : '上传'}
+            title={showUploadMenu ? '关闭' : '新建'}
           >
             <span className="material-symbols-outlined text-3xl font-bold">add</span>
           </button>
@@ -463,6 +528,67 @@ const App: React.FC = () => {
           }}
         />
       </main>
+
+      {showCreateFolder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+          onClick={closeCreateFolder}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-[#f0f2f4] dark:border-[#2d3748] bg-white dark:bg-[#1a2130] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-folder-title"
+          >
+            <h3 id="create-folder-title" className="text-base font-semibold text-[#111318] dark:text-white">
+              创建文件夹
+            </h3>
+            <input
+              ref={folderInputRef}
+              type="text"
+              value={folderName}
+              placeholder="请输入文件夹名称"
+              className="mt-4 w-full rounded-lg border border-[#f0f2f4] dark:border-[#2d3748] bg-background-light dark:bg-[#101622] px-3 py-2 text-sm text-[#111318] dark:text-white outline-none focus:border-primary"
+              onChange={(e) => {
+                setFolderName(e.target.value);
+                if (folderError) setFolderError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void submitCreateFolder();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  closeCreateFolder();
+                }
+              }}
+              disabled={creatingFolder}
+            />
+            {folderError && (
+              <p className="mt-2 text-sm text-red-600 dark:text-red-400">{folderError}</p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg text-sm font-medium text-[#616f89] dark:text-text-muted hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+                onClick={closeCreateFolder}
+                disabled={creatingFolder}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-primary text-white hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                onClick={() => void submitCreateFolder()}
+                disabled={creatingFolder || folderName.trim() === ''}
+              >
+                {creatingFolder ? '创建中...' : '确定'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <TransferCenter
         transfers={transfers}

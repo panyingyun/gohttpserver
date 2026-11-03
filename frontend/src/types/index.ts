@@ -36,3 +36,9 @@ export interface DeleteResponse {
   success: boolean;
   path: string;
 }
+
+export interface MkdirResponse {
+  success: boolean;
+  path: string;
+  name: string;
+}

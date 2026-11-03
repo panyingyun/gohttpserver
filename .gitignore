@@ -102,3 +102,4 @@ dist/
 build/
 bin/
 gohttpserver
+dockerpush_own.sh

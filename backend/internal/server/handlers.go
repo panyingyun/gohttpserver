@@ -407,6 +407,99 @@ func (s *Server) handlePutUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// HandleMkdir creates a single directory in the current path.
+// Request body: {"path":"/parent","name":"folder"}
+func (s *Server) HandleMkdir(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if !validFolderName(name) {
+		http.Error(w, "Invalid folder name", http.StatusBadRequest)
+		return
+	}
+
+	parent := req.Path
+	if parent == "" {
+		parent = "/"
+	}
+
+	cleanParent, err := archive.SanitizePath(s.rootDir, parent)
+	if err != nil {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+
+	targetRel := filepath.Join(cleanParent, name)
+	cleanTarget, err := archive.SanitizePath(s.rootDir, targetRel)
+	if err != nil {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+
+	if !s.pathACL.IsAllowed(cleanParent) || !s.pathACL.IsAllowed("/"+filepath.ToSlash(cleanTarget)) {
+		http.Error(w, "Access denied", http.StatusForbidden)
+		return
+	}
+
+	parentFull := filepath.Join(s.rootDir, cleanParent)
+	info, err := os.Stat(parentFull)
+	if err != nil {
+		http.Error(w, "Parent directory not found", http.StatusNotFound)
+		return
+	}
+	if !info.IsDir() {
+		http.Error(w, "Parent path is not a directory", http.StatusBadRequest)
+		return
+	}
+
+	fullPath := filepath.Join(s.rootDir, cleanTarget)
+	if _, err := os.Stat(fullPath); err == nil {
+		http.Error(w, "Folder already exists", http.StatusConflict)
+		return
+	} else if !os.IsNotExist(err) {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if err := os.Mkdir(fullPath, 0755); err != nil {
+		http.Error(w, fmt.Sprintf("Failed to create folder: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	respPath := "/" + filepath.ToSlash(cleanTarget)
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"path":    respPath,
+		"name":    name,
+	}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// validFolderName reports whether name is a single path segment safe to create.
+func validFolderName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	if strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, 0) {
+		return false
+	}
+	return name == filepath.Base(name)
+}
+
 // HandleDelete handles file/directory deletion
 func (s *Server) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/delete")

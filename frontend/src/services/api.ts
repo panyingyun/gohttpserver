@@ -5,6 +5,7 @@ import type {
   SearchResponse,
   UploadResponse,
   DeleteResponse,
+  MkdirResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -128,6 +129,16 @@ export async function uploadFiles(
   });
 
   return handleResponse<UploadResponse>(response);
+}
+
+// Create a folder in the given directory
+export async function createFolder(path: string, name: string): Promise<MkdirResponse> {
+  const response = await fetch(`${API_BASE}/mkdir`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, name }),
+  });
+  return handleResponse<MkdirResponse>(response);
 }
 
 // Delete file or directory

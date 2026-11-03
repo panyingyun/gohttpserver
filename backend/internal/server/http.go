@@ -90,6 +90,7 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 	if config.EnableUpload {
 		mux.HandleFunc("/api/upload", authMW(http.HandlerFunc(srv.HandleUpload)).ServeHTTP)
 		mux.HandleFunc("/api/upload/", authMW(http.HandlerFunc(srv.HandleUpload)).ServeHTTP)
+		mux.HandleFunc("/api/mkdir", authMW(http.HandlerFunc(srv.HandleMkdir)).ServeHTTP)
 	} else {
 		// Return 403 Forbidden if upload is disabled
 		mux.HandleFunc("/api/upload", func(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +98,9 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 		})
 		mux.HandleFunc("/api/upload/", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "File upload is disabled. Use --upload flag to enable.", http.StatusForbidden)
+		})
+		mux.HandleFunc("/api/mkdir", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "Creating folders is disabled. Use --upload flag to enable.", http.StatusForbidden)
 		})
 	}
 	
