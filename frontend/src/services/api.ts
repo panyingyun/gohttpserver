@@ -6,6 +6,7 @@ import type {
   UploadResponse,
   DeleteResponse,
   MkdirResponse,
+  RenameResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -139,6 +140,17 @@ export async function createFolder(path: string, name: string): Promise<MkdirRes
     body: JSON.stringify({ path, name }),
   });
   return handleResponse<MkdirResponse>(response);
+}
+
+// Rename a folder in place. path is the current folder path.
+export async function renameFolder(path: string, name: string): Promise<RenameResponse> {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const response = await fetch(`${API_BASE}/rename`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: normalizedPath, name }),
+  });
+  return handleResponse<RenameResponse>(response);
 }
 
 // Delete file or directory

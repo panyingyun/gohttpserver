@@ -42,3 +42,9 @@ export interface MkdirResponse {
   path: string;
   name: string;
 }
+
+export interface RenameResponse {
+  success: boolean;
+  path: string;
+  name: string;
+}

@@ -91,6 +91,7 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 		mux.HandleFunc("/api/upload", authMW(http.HandlerFunc(srv.HandleUpload)).ServeHTTP)
 		mux.HandleFunc("/api/upload/", authMW(http.HandlerFunc(srv.HandleUpload)).ServeHTTP)
 		mux.HandleFunc("/api/mkdir", authMW(http.HandlerFunc(srv.HandleMkdir)).ServeHTTP)
+		mux.HandleFunc("/api/rename", authMW(http.HandlerFunc(srv.HandleRename)).ServeHTTP)
 	} else {
 		// Return 403 Forbidden if upload is disabled
 		mux.HandleFunc("/api/upload", func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +102,9 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 		})
 		mux.HandleFunc("/api/mkdir", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Creating folders is disabled. Use --upload flag to enable.", http.StatusForbidden)
+		})
+		mux.HandleFunc("/api/rename", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "Renaming folders is disabled. Use --upload flag to enable.", http.StatusForbidden)
 		})
 	}
 	

@@ -489,6 +489,95 @@ func (s *Server) HandleMkdir(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// HandleRename renames a directory inside its current parent.
+// Request body: {"path":"/parent/old","name":"new"}
+func (s *Server) HandleRename(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if !validFolderName(name) {
+		http.Error(w, "Invalid folder name", http.StatusBadRequest)
+		return
+	}
+
+	if strings.TrimSpace(req.Path) == "" || req.Path == "/" {
+		http.Error(w, "Cannot rename root", http.StatusBadRequest)
+		return
+	}
+
+	cleanSrc, err := archive.SanitizePath(s.rootDir, req.Path)
+	if err != nil || cleanSrc == "" || cleanSrc == "." {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+
+	parent := filepath.Dir(cleanSrc)
+	if parent == "." {
+		parent = ""
+	}
+	cleanDst, err := archive.SanitizePath(s.rootDir, filepath.Join(parent, name))
+	if err != nil || cleanDst == "" || cleanDst == "." {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+
+	if !s.pathACL.IsAllowed("/"+filepath.ToSlash(cleanSrc)) || !s.pathACL.IsAllowed("/"+filepath.ToSlash(cleanDst)) {
+		http.Error(w, "Access denied", http.StatusForbidden)
+		return
+	}
+
+	srcFull := filepath.Join(s.rootDir, cleanSrc)
+	info, err := os.Stat(srcFull)
+	if err != nil {
+		if os.IsNotExist(err) {
+			http.Error(w, "Folder not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !info.IsDir() {
+		http.Error(w, "Not a directory", http.StatusBadRequest)
+		return
+	}
+
+	dstFull := filepath.Join(s.rootDir, cleanDst)
+	if cleanDst != cleanSrc {
+		if _, err := os.Stat(dstFull); err == nil {
+			http.Error(w, "Folder already exists", http.StatusConflict)
+			return
+		} else if !os.IsNotExist(err) {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := os.Rename(srcFull, dstFull); err != nil {
+			http.Error(w, fmt.Sprintf("Failed to rename folder: %v", err), http.StatusInternalServerError)
+			return
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"path":    "/" + filepath.ToSlash(cleanDst),
+		"name":    name,
+	}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
 // validFolderName reports whether name is a single path segment safe to create.
 func validFolderName(name string) bool {
 	if name == "" || name == "." || name == ".." {

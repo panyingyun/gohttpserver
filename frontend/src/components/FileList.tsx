@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatSize } from '../utils/format';
-import { getDownloadUrl, getZipUrl, deleteFile } from '../services/api';
+import { getDownloadUrl, getZipUrl, deleteFile, renameFolder } from '../services/api';
 import { getBaseUrl } from '../utils/config';
 import type { FileInfo } from '../types';
 
@@ -72,6 +72,11 @@ export const FileList: React.FC<FileListProps> = ({
   onError,
 }) => {
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const [renameTarget, setRenameTarget] = useState<FileInfo | null>(null);
+  const [renameName, setRenameName] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const renameInputRef = useRef<HTMLInputElement>(null);
   
   // Ensure files is always an array
   const fileList = Array.isArray(files) ? files : [];
@@ -87,6 +92,63 @@ export const FileList: React.FC<FileListProps> = ({
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : '删除失败';
       onError(errorMessage);
+    }
+  };
+
+  useEffect(() => {
+    if (renameTarget) {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }
+  }, [renameTarget]);
+
+  const openRename = (file: FileInfo) => {
+    setRenameTarget(file);
+    setRenameName(file.name);
+    setRenameError(null);
+  };
+
+  const closeRename = () => {
+    if (renaming) return;
+    setRenameTarget(null);
+    setRenameName('');
+    setRenameError(null);
+  };
+
+  const submitRename = async () => {
+    if (!renameTarget) return;
+    const name = renameName.trim();
+    if (!name) {
+      setRenameError('请输入文件夹名称');
+      return;
+    }
+    if (name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+      setRenameError('文件夹名称不能包含 / 或 \\');
+      return;
+    }
+    if (name === renameTarget.name) {
+      closeRename();
+      return;
+    }
+
+    setRenaming(true);
+    setRenameError(null);
+    try {
+      await renameFolder(renameTarget.path, name);
+      setRenameTarget(null);
+      setRenameName('');
+      onRefresh();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '重命名失败';
+      if (message.includes('409') || /exist/i.test(message)) {
+        setRenameError('文件夹已存在');
+      } else if (message.includes('400') || /invalid/i.test(message)) {
+        setRenameError('文件夹名称无效');
+      } else {
+        setRenameError(message);
+      }
+    } finally {
+      setRenaming(false);
     }
   };
 
@@ -321,6 +383,18 @@ export const FileList: React.FC<FileListProps> = ({
                   <span className="material-symbols-outlined text-xl">download</span>
                 </button>
               )}
+              {file.is_dir && (
+                <button
+                  className="text-[#616f89] dark:text-text-muted hover:text-primary transition-colors"
+                  title="重命名"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openRename(file);
+                  }}
+                >
+                  <span className="material-symbols-outlined text-xl">drive_file_rename_outline</span>
+                </button>
+              )}
               <button
                 className={`text-[#616f89] dark:text-text-muted hover:text-primary transition-colors ${
                   copiedPath === file.path ? 'text-primary' : ''
@@ -346,6 +420,67 @@ export const FileList: React.FC<FileListProps> = ({
           </div>
         ))}
       </div>
+
+      {renameTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+          onClick={closeRename}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-[#f0f2f4] dark:border-[#2d3748] bg-white dark:bg-[#1a2130] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rename-folder-title"
+          >
+            <h3 id="rename-folder-title" className="text-base font-semibold text-[#111318] dark:text-white">
+              修改文件夹名称
+            </h3>
+            <input
+              ref={renameInputRef}
+              type="text"
+              value={renameName}
+              placeholder="请输入文件夹名称"
+              className="mt-4 w-full rounded-lg border border-[#f0f2f4] dark:border-[#2d3748] bg-background-light dark:bg-[#101622] px-3 py-2 text-sm text-[#111318] dark:text-white outline-none focus:border-primary"
+              onChange={(e) => {
+                setRenameName(e.target.value);
+                if (renameError) setRenameError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void submitRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  closeRename();
+                }
+              }}
+              disabled={renaming}
+            />
+            {renameError && (
+              <p className="mt-2 text-sm text-red-600 dark:text-red-400">{renameError}</p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg text-sm font-medium text-[#616f89] dark:text-text-muted hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+                onClick={closeRename}
+                disabled={renaming}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-primary text-white hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                onClick={() => void submitRename()}
+                disabled={renaming || renameName.trim() === '' || renameName.trim() === renameTarget.name}
+              >
+                {renaming ? '保存中...' : '确定'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
