@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatSize } from '../utils/format';
+import { formatDate, formatSize } from '../utils/format';
 import { getDownloadUrl, getZipUrl, deleteFile } from '../services/api';
 import type { FileInfo } from '../types';
 
@@ -79,7 +79,7 @@ export const FileList: React.FC<FileListProps> = ({
                 )}
               </td>
               <td>{file.is_dir ? '-' : formatSize(file.size)}</td>
-              <td>{file.mod_time}</td>
+              <td>{formatDate(file.mod_time)}</td>
               <td>
                 <div className="file-actions">
                   {file.is_dir ? (

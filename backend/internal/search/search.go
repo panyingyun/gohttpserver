@@ -5,7 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
+
+// FormatModTime formats a file modification time as UTC RFC3339 so clients can
+// render it in the viewer's local timezone.
+func FormatModTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
 
 // Result represents a search result
 type Result struct {
@@ -54,7 +61,7 @@ func Search(rootDir, query string, maxResults int) ([]Result, error) {
 					Path:    relPath,
 					IsDir:   info.IsDir(),
 					Size:    info.Size(),
-					ModTime: info.ModTime().Format("2006-01-02 15:04:05"),
+					ModTime: FormatModTime(info.ModTime()),
 				}
 
 				mu.Lock()

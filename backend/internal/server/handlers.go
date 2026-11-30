@@ -84,7 +84,7 @@ func (s *Server) HandleListFiles(w http.ResponseWriter, r *http.Request) {
 			"path":     entryPath,
 			"is_dir":   entry.IsDir(),
 			"size":     entryInfo.Size(),
-			"mod_time": entryInfo.ModTime().Format("2006-01-02 15:04:05"),
+			"mod_time": search.FormatModTime(entryInfo.ModTime()),
 		}
 		files = append(files, fileInfo)
 	}

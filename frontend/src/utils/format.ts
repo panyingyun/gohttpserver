@@ -8,5 +8,9 @@ export function formatSize(bytes: number): string {
 }
 
 export function formatDate(dateString: string): string {
-  return dateString; // Can be enhanced with date formatting
+  if (!dateString) return '';
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return dateString;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }

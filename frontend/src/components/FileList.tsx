@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { formatSize } from '../utils/format';
+import { formatDate, formatSize } from '../utils/format';
 import { getDownloadUrl, getZipUrl, deleteFile, renameFolder } from '../services/api';
 import { getBaseUrl } from '../utils/config';
 import type { FileInfo } from '../types';
@@ -290,7 +290,7 @@ export const FileList: React.FC<FileListProps> = ({
               {file.is_dir ? '-' : formatSize(file.size)}
             </div>
             <div className="col-span-3 text-sm text-[#616f89] dark:text-text-muted">
-              {file.mod_time}
+              {formatDate(file.mod_time)}
             </div>
             <div
               className="col-span-2 flex justify-end items-center gap-3 px-4 row-actions"
