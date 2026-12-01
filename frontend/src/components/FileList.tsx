@@ -344,28 +344,36 @@ export const FileList: React.FC<FileListProps> = ({
                   <span className="material-symbols-outlined text-xl">folder_zip</span>
                 </button>
               ) : (
-                <button
-                  className="text-[#616f89] dark:text-text-muted hover:text-primary transition-colors"
-                  title={isInlinePreview(file.name) ? '打开' : '下载'}
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    if (isInlinePreview(file.name)) {
-                      openFile(file.path);
-                      return;
-                    }
-                    try {
-                      await downloadBlob(getDownloadUrl(file.path), file.name);
-                    } catch (error) {
-                      console.error('Download error:', error);
-                      const errorMessage = error instanceof Error ? error.message : '下载失败';
-                      onError(errorMessage);
-                    }
-                  }}
-                >
-                  <span className="material-symbols-outlined text-xl">
-                    {isInlinePreview(file.name) ? 'open_in_new' : 'download'}
-                  </span>
-                </button>
+                <>
+                  {isInlinePreview(file.name) && (
+                    <button
+                      className="text-[#616f89] dark:text-text-muted hover:text-primary transition-colors"
+                      title="查看"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openFile(file.path);
+                      }}
+                    >
+                      <span className="material-symbols-outlined text-xl">visibility</span>
+                    </button>
+                  )}
+                  <button
+                    className="text-[#616f89] dark:text-text-muted hover:text-primary transition-colors"
+                    title="下载"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      try {
+                        await downloadBlob(getDownloadUrl(file.path), file.name);
+                      } catch (error) {
+                        console.error('Download error:', error);
+                        const errorMessage = error instanceof Error ? error.message : '下载失败';
+                        onError(errorMessage);
+                      }
+                    }}
+                  >
+                    <span className="material-symbols-outlined text-xl">download</span>
+                  </button>
+                </>
               )}
               {file.is_dir && (
                 <button
