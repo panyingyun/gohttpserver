@@ -81,6 +81,32 @@ export const FileList: React.FC<FileListProps> = ({
   // Ensure files is always an array
   const fileList = Array.isArray(files) ? files : [];
 
+  const openFile = (path: string) => {
+    window.open(getDownloadUrl(path), '_blank', 'noopener,noreferrer');
+  };
+
+  const downloadBlob = async (url: string, filename: string) => {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: '*/*',
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`下载失败: ${response.status} ${response.statusText}`);
+    }
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(blobUrl);
+  };
+
   const handleDelete = async (path: string, name: string) => {
     if (!confirm(`确定要删除 "${name}" 吗？`)) {
       return;
@@ -266,7 +292,7 @@ export const FileList: React.FC<FileListProps> = ({
                 return;
               }
               if (isInlinePreview(file.name)) {
-                window.open(getDownloadUrl(file.path), '_blank', 'noopener');
+                openFile(file.path);
               }
             }}
           >
@@ -307,28 +333,7 @@ export const FileList: React.FC<FileListProps> = ({
                   onClick={async (e) => {
                     e.stopPropagation();
                     try {
-                      const url = getZipUrl(file.path);
-                      const response = await fetch(url, {
-                        method: 'GET',
-                        headers: {
-                          'Accept': '*/*',
-                        },
-                      });
-                      
-                      if (!response.ok) {
-                        throw new Error(`下载失败: ${response.status} ${response.statusText}`);
-                      }
-                      
-                      const blob = await response.blob();
-                      const blobUrl = window.URL.createObjectURL(blob);
-                      const link = document.createElement('a');
-                      link.href = blobUrl;
-                      link.download = `${file.name}.zip`;
-                      link.style.display = 'none';
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                      window.URL.revokeObjectURL(blobUrl);
+                      await downloadBlob(getZipUrl(file.path), `${file.name}.zip`);
                     } catch (error) {
                       console.error('Download ZIP error:', error);
                       const errorMessage = error instanceof Error ? error.message : '下载失败';
@@ -341,42 +346,15 @@ export const FileList: React.FC<FileListProps> = ({
               ) : (
                 <button
                   className="text-[#616f89] dark:text-text-muted hover:text-primary transition-colors"
-                  title="Download"
+                  title={isInlinePreview(file.name) ? '打开' : '下载'}
                   onClick={async (e) => {
                     e.stopPropagation();
+                    if (isInlinePreview(file.name)) {
+                      openFile(file.path);
+                      return;
+                    }
                     try {
-                      const url = getDownloadUrl(file.path);
-                      // Use fetch to download the file
-                      const response = await fetch(url, {
-                        method: 'GET',
-                        headers: {
-                          'Accept': '*/*',
-                        },
-                      });
-                      
-                      if (!response.ok) {
-                        throw new Error(`下载失败: ${response.status} ${response.statusText}`);
-                      }
-                      
-                      // Get the blob from response
-                      const blob = await response.blob();
-                      
-                      // Create a temporary URL for the blob
-                      const blobUrl = window.URL.createObjectURL(blob);
-                      
-                      // Create a temporary link element
-                      const link = document.createElement('a');
-                      link.href = blobUrl;
-                      link.download = file.name;
-                      link.style.display = 'none';
-                      
-                      // Append to body, click, and remove
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                      
-                      // Clean up the blob URL
-                      window.URL.revokeObjectURL(blobUrl);
+                      await downloadBlob(getDownloadUrl(file.path), file.name);
                     } catch (error) {
                       console.error('Download error:', error);
                       const errorMessage = error instanceof Error ? error.message : '下载失败';
@@ -384,7 +362,9 @@ export const FileList: React.FC<FileListProps> = ({
                     }
                   }}
                 >
-                  <span className="material-symbols-outlined text-xl">download</span>
+                  <span className="material-symbols-outlined text-xl">
+                    {isInlinePreview(file.name) ? 'open_in_new' : 'download'}
+                  </span>
                 </button>
               )}
               {file.is_dir && (
