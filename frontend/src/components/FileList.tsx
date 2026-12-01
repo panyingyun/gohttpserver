@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { formatDate, formatSize } from '../utils/format';
+import { formatDate, formatSize, isInlinePreview } from '../utils/format';
 import { getDownloadUrl, getZipUrl, deleteFile, renameFolder } from '../services/api';
 import { getBaseUrl } from '../utils/config';
 import type { FileInfo } from '../types';
@@ -263,6 +263,10 @@ export const FileList: React.FC<FileListProps> = ({
             onClick={() => {
               if (file.is_dir) {
                 onNavigate(file.path);
+                return;
+              }
+              if (isInlinePreview(file.name)) {
+                window.open(getDownloadUrl(file.path), '_blank', 'noopener');
               }
             }}
           >

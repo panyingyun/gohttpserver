@@ -133,7 +133,56 @@ func (s *Server) HandleSearch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HandleDownload serves file download with Range support
+// inlineMIME is the set of extensions browsers can open directly.
+// Keys are lowercase and include the leading dot.
+var inlineMIME = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".jpe":  "image/jpeg",
+	".jfif": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".bmp":  "image/bmp",
+	".ico":  "image/x-icon",
+	".svg":  "image/svg+xml",
+	".avif": "image/avif",
+	".pdf":  "application/pdf",
+	".txt":  "text/plain; charset=utf-8",
+	".log":  "text/plain; charset=utf-8",
+	".csv":  "text/csv; charset=utf-8",
+	".md":   "text/plain; charset=utf-8",
+	".json": "application/json; charset=utf-8",
+	".xml":  "application/xml; charset=utf-8",
+	".html": "text/html; charset=utf-8",
+	".htm":  "text/html; charset=utf-8",
+	".css":  "text/css; charset=utf-8",
+	".js":   "text/javascript; charset=utf-8",
+	".mjs":  "text/javascript; charset=utf-8",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".m4a":  "audio/mp4",
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+	".ogv":  "video/ogg",
+}
+
+// contentDisposition returns the MIME type and whether the browser should display the file.
+func contentDisposition(name string) (contentType string, inline bool) {
+	ext := strings.ToLower(filepath.Ext(name))
+	if ct, ok := inlineMIME[ext]; ok {
+		return ct, true
+	}
+	ct := mime.TypeByExtension(ext)
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	return ct, false
+}
+
+// HandleDownload serves file download with Range support.
+// Images, PDF, and other browser-renderable types are sent inline so the browser opens them.
 func (s *Server) HandleDownload(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/download")
 	if path == "" {
@@ -170,13 +219,19 @@ func (s *Server) HandleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Set content type
-	contentType := mime.TypeByExtension(filepath.Ext(info.Name()))
-	if contentType == "" {
-		contentType = "application/octet-stream"
+	// Previewable types are displayed by the browser. Everything else is downloaded.
+	contentType, inline := contentDisposition(info.Name())
+	disposition := "attachment"
+	if inline {
+		disposition = "inline"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", info.Name()))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, info.Name()))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if contentType == "text/html; charset=utf-8" || contentType == "image/svg+xml" {
+		// Keep uploaded HTML and SVG from running scripts in this origin.
+		w.Header().Set("Content-Security-Policy", "sandbox")
+	}
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Connection", "keep-alive") // Keep connection alive for large downloads
 

@@ -7,6 +7,20 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+const inlineExtensions = new Set([
+  'jpg', 'jpeg', 'jpe', 'jfif', 'png', 'gif', 'webp', 'bmp', 'ico', 'svg', 'avif',
+  'pdf',
+  'txt', 'log', 'csv', 'md', 'json', 'xml', 'html', 'htm', 'css', 'js', 'mjs',
+  'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm', 'ogv',
+]);
+
+// isInlinePreview reports whether the browser can open this file from its extension.
+export function isInlinePreview(fileName: string): boolean {
+  const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
+  if (ext === '' || ext === fileName.toLowerCase()) return false;
+  return inlineExtensions.has(ext);
+}
+
 export function formatDate(dateString: string): string {
   if (!dateString) return '';
   const date = new Date(dateString);
