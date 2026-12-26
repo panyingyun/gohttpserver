@@ -26,11 +26,21 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return response.json();
 }
 
-// List files in a directory
+const listInflight = new Map<string, Promise<ListResponse>>();
+
+// List files in a directory. Concurrent requests for the same path share one fetch.
 export async function listFiles(path: string = '/'): Promise<ListResponse> {
+  const pending = listInflight.get(path);
+  if (pending) return pending;
+
   const url = `${API_BASE}/list?path=${encodeURIComponent(path)}`;
-  const response = await fetch(url);
-  return handleResponse<ListResponse>(response);
+  const request = fetch(url)
+    .then((response) => handleResponse<ListResponse>(response))
+    .finally(() => {
+      listInflight.delete(path);
+    });
+  listInflight.set(path, request);
+  return request;
 }
 
 // Search files

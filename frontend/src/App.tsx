@@ -436,7 +436,7 @@ const App: React.FC = () => {
           onClearSearch={handleSearchClear}
         />
 
-        <div className="flex-1 overflow-y-auto p-8">
+        <div className="flex-1 min-h-0 overflow-hidden p-8 flex flex-col">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-xl font-bold text-[#111318] dark:text-white">
               Files & Folders
@@ -467,12 +467,14 @@ const App: React.FC = () => {
               <p className="text-[#616f89] dark:text-text-muted">加载中...</p>
             </div>
           ) : (
-            <FileList
-              files={files}
-              onNavigate={handleNavigate}
-              onRefresh={() => loadFiles()}
-              onError={handleError}
-            />
+            <div className="flex-1 min-h-0">
+              <FileList
+                files={files}
+                onNavigate={handleNavigate}
+                onRefresh={() => loadFiles()}
+                onError={handleError}
+              />
+            </div>
           )}
         </div>
 

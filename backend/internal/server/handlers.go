@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"gohttpserver/internal/archive"
 	"gohttpserver/internal/search"
@@ -20,14 +22,25 @@ type Server struct {
 	rootDir   string
 	basicAuth *BasicAuth
 	pathACL   *PathACL
+
+	listMu       sync.Mutex
+	listCache    map[string]listCacheEntry
+	listInflight map[string]*listFlight
+
+	fileMu    sync.Mutex
+	fileCache map[string]smallFileEntry
+	fileBytes int
 }
 
 // NewServer creates a new Server instance
 func NewServer(rootDir string, basicAuth *BasicAuth, pathACL *PathACL) *Server {
 	return &Server{
-		rootDir:   rootDir,
-		basicAuth: basicAuth,
-		pathACL:   pathACL,
+		rootDir:      rootDir,
+		basicAuth:    basicAuth,
+		pathACL:      pathACL,
+		listCache:    make(map[string]listCacheEntry),
+		listInflight: make(map[string]*listFlight),
+		fileCache:    make(map[string]smallFileEntry),
 	}
 }
 
@@ -49,51 +62,16 @@ func (s *Server) HandleListFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fullPath := filepath.Join(s.rootDir, cleanPath)
-	info, err := os.Stat(fullPath)
+	body, status, err := s.cachedList(cleanPath)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		http.Error(w, err.Error(), status)
 		return
-	}
-
-	if !info.IsDir() {
-		http.Error(w, "Not a directory", http.StatusBadRequest)
-		return
-	}
-
-	entries, err := os.ReadDir(fullPath)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	var files []map[string]interface{}
-	for _, entry := range entries {
-		entryInfo, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		entryPath := filepath.Join(cleanPath, entry.Name())
-		if !s.pathACL.IsAllowed(entryPath) {
-			continue
-		}
-
-		fileInfo := map[string]interface{}{
-			"name":     entry.Name(),
-			"path":     entryPath,
-			"is_dir":   entry.IsDir(),
-			"size":     entryInfo.Size(),
-			"mod_time": search.FormatModTime(entryInfo.ModTime()),
-		}
-		files = append(files, fileInfo)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"path":  cleanPath,
-		"files": files,
-	})
+	if _, err := w.Write(body); err != nil {
+		return
+	}
 }
 
 // HandleSearch performs file search
@@ -234,6 +212,20 @@ func (s *Server) HandleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Connection", "keep-alive") // Keep connection alive for large downloads
+	etag := fileETag(info)
+	w.Header().Set("ETag", etag)
+	// Revalidate with ETag so a replaced file is not kept stale, while repeat
+	// reads can finish with 304 and skip the body.
+	w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
+
+	// Small files are served from memory after the first read. Range requests
+	// still go through the open file so partial downloads stay correct.
+	if r.Header.Get("Range") == "" && info.Size() <= smallFileMax {
+		if data, ok := s.cachedSmallFile(fullPath, info, file); ok {
+			http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(data))
+			return
+		}
+	}
 
 	// Support Range requests for resumable downloads
 	// http.ServeContent handles Range requests automatically and efficiently
@@ -403,6 +395,8 @@ func (s *Server) handlePostUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.invalidateListCache(cleanPath)
+
 	w.Header().Set("Content-Type", "application/json")
 	response := map[string]interface{}{
 		"success": true,
@@ -454,6 +448,8 @@ func (s *Server) handlePutUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+
+	s.invalidateListCache(cleanPath)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -532,6 +528,8 @@ func (s *Server) HandleMkdir(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("Failed to create folder: %v", err), http.StatusInternalServerError)
 		return
 	}
+
+	s.invalidateListCache(cleanParent)
 
 	respPath := "/" + filepath.ToSlash(cleanTarget)
 	w.Header().Set("Content-Type", "application/json")
@@ -623,6 +621,8 @@ func (s *Server) HandleRename(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.invalidateListCache(cleanSrc)
+
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
@@ -681,6 +681,8 @@ func (s *Server) HandleDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	s.invalidateListCache(cleanPath)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{

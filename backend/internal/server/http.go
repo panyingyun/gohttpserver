@@ -198,7 +198,7 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 	}
 
 	// Apply middleware
-	handler := CORSMiddleware(LoggingMiddleware(mux))
+	handler := GzipJSONMiddleware(CORSMiddleware(LoggingMiddleware(mux)))
 
 	port := config.Port
 	if config.HTTPS && config.HTTPSPort > 0 {

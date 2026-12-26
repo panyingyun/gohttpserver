@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { searchFiles } from '../services/api';
 import type { SearchResult } from '../types';
 
@@ -17,6 +17,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const searchActive = useRef(false);
 
   useEffect(() => {
     // Check system preference
@@ -29,9 +30,15 @@ export const Header: React.FC<HeaderProps> = ({
 
   useEffect(() => {
     if (!searchQuery.trim()) {
-      onClearSearch();
+      // The initial empty query must not reload the directory. Only restore
+      // the list after the user actually leaves a search.
+      if (searchActive.current) {
+        searchActive.current = false;
+        onClearSearch();
+      }
       return;
     }
+    searchActive.current = true;
 
     const timer = setTimeout(async () => {
       try {

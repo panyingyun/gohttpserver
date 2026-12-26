@@ -80,6 +80,31 @@ export const FileList: React.FC<FileListProps> = ({
   
   // Ensure files is always an array
   const fileList = Array.isArray(files) ? files : [];
+  const rowHeight = 56;
+  const overscan = 10;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(480);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => setViewportHeight(el.clientHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fileList.length]);
+
+  useEffect(() => {
+    setScrollTop(0);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [fileList]);
+
+  const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
+  const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
+  const endIndex = Math.min(fileList.length, startIndex + visibleCount);
+  const visibleFiles = fileList.slice(startIndex, endIndex);
 
   const openFile = (path: string) => {
     window.open(getDownloadUrl(path), '_blank', 'noopener,noreferrer');
@@ -265,7 +290,7 @@ export const FileList: React.FC<FileListProps> = ({
   }
 
   return (
-    <div className="bg-white dark:bg-[#1a2130] rounded-xl border border-[#f0f2f4] dark:border-[#2d3748] overflow-hidden">
+    <div className="bg-white dark:bg-[#1a2130] rounded-xl border border-[#f0f2f4] dark:border-[#2d3748] overflow-hidden h-full flex flex-col">
       {/* Table Header */}
       <div className="grid grid-cols-12 gap-4 px-6 py-3 border-b border-[#f0f2f4] dark:border-[#2d3748] text-xs font-bold text-[#616f89] dark:text-text-muted uppercase tracking-wider bg-white/5">
         <div className="col-span-5 flex items-center gap-2">
@@ -281,11 +306,18 @@ export const FileList: React.FC<FileListProps> = ({
       </div>
 
       {/* Table Body */}
-      <div className="divide-y divide-[#f0f2f4] dark:divide-dark-border">
-        {fileList.map((file) => (
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-auto"
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      >
+      <div style={{ height: fileList.length * rowHeight, position: 'relative' }}>
+      <div style={{ transform: `translateY(${startIndex * rowHeight}px)` }}>
+        {visibleFiles.map((file) => (
           <div
             key={file.path}
-            className="grid grid-cols-12 gap-4 px-6 py-4 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors items-center list-row cursor-pointer"
+            className="grid grid-cols-12 gap-4 px-6 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors items-center list-row cursor-pointer border-b border-[#f0f2f4] dark:border-dark-border"
+            style={{ height: rowHeight }}
             onClick={() => {
               if (file.is_dir) {
                 onNavigate(file.path);
@@ -411,6 +443,8 @@ export const FileList: React.FC<FileListProps> = ({
             </div>
           </div>
         ))}
+      </div>
+      </div>
       </div>
 
       {renameTarget && (
