@@ -1,7 +1,7 @@
 # Multi-stage build for Go HTTP Server with React frontend
 
 # Stage 1: Build React frontend
-FROM node:20-alpine AS frontend-builder
+FROM docker.m.daocloud.io/library/node:20-alpine AS frontend-builder
 
 WORKDIR /build
 
@@ -22,7 +22,7 @@ COPY frontend/src ./src
 RUN npm run build
 
 # Stage 2: Build Go backend
-FROM golang:1.23-alpine AS backend-builder
+FROM docker.m.daocloud.io/library/golang:1.23-alpine AS backend-builder
 
 WORKDIR /build
 
@@ -47,7 +47,7 @@ COPY backend/internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o gohttpserver ./cmd/server
 
 # Stage 3: Final image
-FROM alpine:latest
+FROM docker.m.daocloud.io/library/alpine:latest
 
 # Install ca-certificates for HTTPS
 RUN apk --no-cache add ca-certificates tzdata
