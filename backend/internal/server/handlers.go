@@ -197,6 +197,15 @@ func (s *Server) HandleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	box, resize, err := parseResizeBox(r.URL.Query())
+	if err == nil && resize && isRasterImage(info.Name()) && s.serveResizedImage(w, r, info, file, box) {
+		return
+	}
+	if _, seekErr := file.Seek(0, io.SeekStart); seekErr != nil {
+		http.Error(w, seekErr.Error(), http.StatusInternalServerError)
+		return
+	}
+
 	// Previewable types are displayed by the browser. Everything else is downloaded.
 	contentType, inline := contentDisposition(info.Name())
 	disposition := "attachment"
@@ -230,6 +239,41 @@ func (s *Server) HandleDownload(w http.ResponseWriter, r *http.Request) {
 	// Support Range requests for resumable downloads
 	// http.ServeContent handles Range requests automatically and efficiently
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
+}
+
+// serveResizedImage writes a scaled JPEG, PNG, or GIF.
+// It returns false when the request should fall back to the original file.
+func (s *Server) serveResizedImage(w http.ResponseWriter, r *http.Request, info os.FileInfo, file *os.File, box resizeBox) bool {
+	if info.Size() > maxImageSource {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxImageSource+1))
+	if err != nil || int64(len(data)) != info.Size() {
+		return false
+	}
+
+	cacheKey := fmt.Sprintf("%s\x00%d\x00%d", file.Name(), box.width, box.height)
+	resized, contentType, err := s.cachedResizedImage(cacheKey, info, func() ([]byte, string, error) {
+		return resizeImageBytes(info.Name(), data, box)
+	})
+	if err != nil {
+		contentType, _ = contentDisposition(info.Name())
+		writeInlineFile(w, r, info, data, contentType, fileETag(info))
+		return true
+	}
+
+	writeInlineFile(w, r, info, resized, contentType, fmt.Sprintf(`"%x-%x-%d-%d"`, info.Size(), info.ModTime().UnixNano(), box.width, box.height))
+	return true
+}
+
+func writeInlineFile(w http.ResponseWriter, r *http.Request, info os.FileInfo, data []byte, contentType, etag string) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", info.Name()))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
+	w.Header().Set("ETag", etag)
+	http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(data))
 }
 
 // HandleZip creates and serves a zip archive of a directory
