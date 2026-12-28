@@ -62,9 +62,20 @@ func (s *Server) HandleListFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, status, err := s.cachedList(cleanPath)
+	offset, limit, err := parseListWindow(r.URL.Query())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	payload, status, err := s.listPage(cleanPath, offset, limit)
 	if err != nil {
 		http.Error(w, err.Error(), status)
+		return
+	}
+	body, err := encodeListPayload(payload)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 

@@ -10,6 +10,9 @@ export interface FileInfo {
 
 export interface ListResponse {
   path: string;
+  total: number;
+  offset: number;
+  limit: number;
   files: FileInfo[];
 }
 

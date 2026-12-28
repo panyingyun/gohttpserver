@@ -63,12 +63,12 @@ func TestListCacheAndInvalidation(t *testing.T) {
 
 func TestListLRUEvictsLeastRecentlyUsed(t *testing.T) {
 	cache := newListLRU(2, 1<<20)
-	cache.put(listCacheEntry{key: "a", body: []byte("a")})
-	cache.put(listCacheEntry{key: "b", body: []byte("b")})
+	cache.put(listCacheEntry{key: "a", nbytes: 1})
+	cache.put(listCacheEntry{key: "b", nbytes: 1})
 	if _, ok := cache.get("a"); !ok {
 		t.Fatal("expected a to stay cached")
 	}
-	cache.put(listCacheEntry{key: "c", body: []byte("c")})
+	cache.put(listCacheEntry{key: "c", nbytes: 1})
 	if _, ok := cache.get("b"); ok {
 		t.Fatal("expected b to be evicted")
 	}
@@ -82,14 +82,54 @@ func TestListLRUEvictsLeastRecentlyUsed(t *testing.T) {
 
 func TestListLRUEvictsWhenOverByteBudget(t *testing.T) {
 	cache := newListLRU(8, 4)
-	cache.put(listCacheEntry{key: "a", body: []byte("aa")})
-	cache.put(listCacheEntry{key: "b", body: []byte("bb")})
-	cache.put(listCacheEntry{key: "c", body: []byte("cc")})
+	cache.put(listCacheEntry{key: "a", nbytes: 2})
+	cache.put(listCacheEntry{key: "b", nbytes: 2})
+	cache.put(listCacheEntry{key: "c", nbytes: 2})
 	if _, ok := cache.get("a"); ok {
 		t.Fatal("expected a to be evicted by the byte budget")
 	}
 	if cache.bytes > 4 {
 		t.Fatalf("cache bytes = %d", cache.bytes)
+	}
+}
+
+func TestListPagination(t *testing.T) {
+	srv, root := newTestServer(t)
+	for _, name := range []string{"c.txt", "a.txt", "b.txt", "e.txt", "d.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/list?path=/&offset=2&limit=2", nil)
+	rec := httptest.NewRecorder()
+	srv.HandleListFiles(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Total  int `json:"total"`
+		Offset int `json:"offset"`
+		Limit  int `json:"limit"`
+		Files  []struct {
+			Name string `json:"name"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Total != 5 || resp.Offset != 2 || resp.Limit != 2 {
+		t.Fatalf("page meta = %+v", resp)
+	}
+	if len(resp.Files) != 2 || resp.Files[0].Name != "c.txt" || resp.Files[1].Name != "d.txt" {
+		t.Fatalf("page files = %#v", resp.Files)
+	}
+
+	bad := httptest.NewRequest(http.MethodGet, "/api/list?path=/&offset=-1", nil)
+	badRec := httptest.NewRecorder()
+	srv.HandleListFiles(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid offset status = %d", badRec.Code)
 	}
 }
 

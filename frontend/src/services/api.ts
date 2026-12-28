@@ -26,20 +26,32 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return response.json();
 }
 
+export const LIST_PAGE_SIZE = 200;
+
 const listInflight = new Map<string, Promise<ListResponse>>();
 
-// List files in a directory. Concurrent requests for the same path share one fetch.
-export async function listFiles(path: string = '/'): Promise<ListResponse> {
-  const pending = listInflight.get(path);
+// List one page of a directory. Concurrent requests for the same page share one fetch.
+export async function listFiles(
+  path: string = '/',
+  offset: number = 0,
+  limit: number = LIST_PAGE_SIZE,
+): Promise<ListResponse> {
+  const key = `${path}\n${offset}\n${limit}`;
+  const pending = listInflight.get(key);
   if (pending) return pending;
 
-  const url = `${API_BASE}/list?path=${encodeURIComponent(path)}`;
+  const params = new URLSearchParams({
+    path,
+    offset: String(offset),
+    limit: String(limit),
+  });
+  const url = `${API_BASE}/list?${params.toString()}`;
   const request = fetch(url)
     .then((response) => handleResponse<ListResponse>(response))
     .finally(() => {
-      listInflight.delete(path);
+      listInflight.delete(key);
     });
-  listInflight.set(path, request);
+  listInflight.set(key, request);
   return request;
 }
 

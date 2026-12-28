@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { createFolder, listFiles, uploadFilesWithProgress } from './services/api';
+import { createFolder, LIST_PAGE_SIZE, listFiles, uploadFilesWithProgress } from './services/api';
 import { Header } from './components/Header';
 import { FileList } from './components/FileList';
 import { TransferCenter } from './components/TransferCenter';
@@ -59,31 +59,77 @@ interface Transfer {
 const App: React.FC = () => {
   const [currentPath, setCurrentPath] = useState(getInitialPath);
   const [files, setFiles] = useState<FileInfo[]>([]);
+  const [total, setTotal] = useState(0);
+  const [paging, setPaging] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const pageRef = useRef({ path: '/', offset: 0, total: 0, paging: true, loading: false, gen: 0 });
 
   const loadFiles = useCallback(async (path: string = currentPath) => {
     const normalizedPath = normalizePath(path);
+    const gen = pageRef.current.gen + 1;
+    pageRef.current = { path: normalizedPath, offset: 0, total: 0, paging: true, loading: true, gen };
     setIsLoading(true);
+    setLoadingMore(false);
+    setPaging(true);
     setError(null);
 
     try {
-      const response = await listFiles(normalizedPath);
-      // Ensure files is always an array
-      setFiles(Array.isArray(response.files) ? response.files : []);
+      const response = await listFiles(normalizedPath, 0, LIST_PAGE_SIZE);
+      if (gen !== pageRef.current.gen) return;
+      const pageFiles = Array.isArray(response.files) ? response.files : [];
+      const pageTotal = typeof response.total === 'number' ? response.total : pageFiles.length;
+      pageRef.current.offset = pageFiles.length;
+      pageRef.current.total = pageTotal;
+      pageRef.current.loading = false;
+      setFiles(pageFiles);
+      setTotal(pageTotal);
       const resolvedPath = response.path || normalizedPath;
       setCurrentPath(resolvedPath);
       savePathToStorage(resolvedPath);
       updatePathInUrl(resolvedPath);
     } catch (err) {
+      if (gen !== pageRef.current.gen) return;
       const errorMessage = err instanceof Error ? err.message : '加载失败';
       setError(errorMessage);
       setFiles([]);
+      setTotal(0);
+      pageRef.current.loading = false;
     } finally {
-      setIsLoading(false);
+      if (gen === pageRef.current.gen) {
+        setIsLoading(false);
+      }
     }
   }, [currentPath]);
+
+  const loadMore = useCallback(async () => {
+    const state = pageRef.current;
+    if (!state.paging || state.loading || state.offset >= state.total) return;
+    state.loading = true;
+    setLoadingMore(true);
+    const gen = state.gen;
+    try {
+      const response = await listFiles(state.path, state.offset, LIST_PAGE_SIZE);
+      if (gen !== pageRef.current.gen) return;
+      const pageFiles = Array.isArray(response.files) ? response.files : [];
+      const pageTotal = typeof response.total === 'number' ? response.total : state.total;
+      pageRef.current.offset = pageFiles.length === 0 ? pageTotal : state.offset + pageFiles.length;
+      pageRef.current.total = pageTotal;
+      setFiles((prev) => [...prev, ...pageFiles]);
+      setTotal(pageTotal);
+    } catch (err) {
+      if (gen !== pageRef.current.gen) return;
+      const errorMessage = err instanceof Error ? err.message : '加载失败';
+      setError(errorMessage);
+    } finally {
+      if (gen === pageRef.current.gen) {
+        pageRef.current.loading = false;
+        setLoadingMore(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const initialPath = getInitialPath();
@@ -104,7 +150,12 @@ const App: React.FC = () => {
       size: r.size,
       mod_time: r.mod_time,
     }));
+    pageRef.current.paging = false;
+    pageRef.current.loading = false;
+    setPaging(false);
+    setLoadingMore(false);
     setFiles(fileInfos);
+    setTotal(fileInfos.length);
   }, []);
 
   const handleSearchClear = useCallback(() => {
@@ -440,6 +491,11 @@ const App: React.FC = () => {
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-xl font-bold text-[#111318] dark:text-white">
               Files & Folders
+              {!isLoading && total > 0 && (
+                <span className="ml-3 text-sm font-medium text-[#616f89] dark:text-text-muted">
+                  {paging ? `${files.length} / ${total}` : total}
+                </span>
+              )}
             </h2>
             <div className="flex gap-2">
               <button className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-[#1a2130] border border-[#f0f2f4] dark:border-[#2d3748] rounded-lg text-sm font-medium text-[#616f89] dark:text-text-muted hover:text-primary dark:hover:text-white transition-colors">
@@ -470,6 +526,10 @@ const App: React.FC = () => {
             <div className="flex-1 min-h-0">
               <FileList
                 files={files}
+                resetKey={paging ? currentPath : 'search'}
+                hasMore={paging && files.length < total}
+                loadingMore={loadingMore}
+                onLoadMore={loadMore}
                 onNavigate={handleNavigate}
                 onRefresh={() => loadFiles()}
                 onError={handleError}

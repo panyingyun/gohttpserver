@@ -6,6 +6,10 @@ import type { FileInfo } from '../types';
 
 interface FileListProps {
   files: FileInfo[];
+  resetKey: string;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
   onNavigate: (path: string) => void;
   onRefresh: () => void;
   onError: (error: string) => void;
@@ -67,6 +71,10 @@ const getFileIconColor = (fileName: string, isDir: boolean): string => {
 
 export const FileList: React.FC<FileListProps> = ({
   files,
+  resetKey,
+  hasMore,
+  loadingMore,
+  onLoadMore,
   onNavigate,
   onRefresh,
   onError,
@@ -99,7 +107,20 @@ export const FileList: React.FC<FileListProps> = ({
   useEffect(() => {
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [fileList]);
+  }, [resetKey]);
+
+  const maybeLoadMore = (el: HTMLDivElement) => {
+    if (!hasMore || loadingMore) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < rowHeight * 8) {
+      onLoadMore();
+    }
+  };
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    maybeLoadMore(el);
+  }, [fileList.length, hasMore, loadingMore, viewportHeight, onLoadMore]);
 
   const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
   const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
@@ -309,7 +330,10 @@ export const FileList: React.FC<FileListProps> = ({
       <div
         ref={scrollRef}
         className="flex-1 overflow-auto"
-        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        onScroll={(e) => {
+          setScrollTop(e.currentTarget.scrollTop);
+          maybeLoadMore(e.currentTarget);
+        }}
       >
       <div style={{ height: fileList.length * rowHeight, position: 'relative' }}>
       <div style={{ transform: `translateY(${startIndex * rowHeight}px)` }}>
@@ -446,6 +470,11 @@ export const FileList: React.FC<FileListProps> = ({
       </div>
       </div>
       </div>
+      {(hasMore || loadingMore) && (
+        <div className="px-6 py-2 text-center text-xs text-[#616f89] dark:text-text-muted border-t border-[#f0f2f4] dark:border-[#2d3748]">
+          {loadingMore ? '加载更多...' : '向下滚动加载更多'}
+        </div>
+      )}
 
       {renameTarget && (
         <div
