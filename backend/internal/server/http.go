@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
 )
 
 // Config holds server configuration
@@ -85,7 +84,7 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 	// Download and zip: no auth required (path ACL still applied)
 	mux.HandleFunc("/api/download/", pathOnlyMW(http.HandlerFunc(srv.HandleDownload)).ServeHTTP)
 	mux.HandleFunc("/api/zip/", pathOnlyMW(http.HandlerFunc(srv.HandleZip)).ServeHTTP)
-	
+
 	// Upload handlers - only register if upload is enabled
 	if config.EnableUpload {
 		mux.HandleFunc("/api/upload", authMW(http.HandlerFunc(srv.HandleUpload)).ServeHTTP)
@@ -107,7 +106,7 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 			http.Error(w, "Renaming folders is disabled. Use --upload flag to enable.", http.StatusForbidden)
 		})
 	}
-	
+
 	// Delete handlers - only register if delete is enabled
 	if config.EnableDelete {
 		mux.HandleFunc("/api/delete/", authMW(http.HandlerFunc(srv.HandleDelete)).ServeHTTP)
@@ -135,57 +134,57 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 				// Use a custom handler to skip API paths and handle index.html
 				// This handler is NOT wrapped with authMW to allow public access to frontend
 				mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-						// Skip API routes
-						if strings.HasPrefix(r.URL.Path, "/api/") {
-							http.NotFound(w, r)
+					// Skip API routes
+					if strings.HasPrefix(r.URL.Path, "/api/") {
+						http.NotFound(w, r)
+						return
+					}
+
+					// If path is root, serve index.html
+					path := r.URL.Path
+					if path == "/" {
+						indexPath := filepath.Join(webDir, "index.html")
+						fmt.Printf("Serving root path, checking index.html at: %s\n", indexPath)
+						if _, err := os.Stat(indexPath); err == nil {
+							fmt.Printf("Found index.html, serving...\n")
+							serveIndexHTML(w, r, indexPath, config.BaseURL)
+							return
+						} else {
+							fmt.Printf("index.html not found at %s, error: %v\n", indexPath, err)
+						}
+					}
+
+					// For other paths, serve files directly
+					// Remove leading slash and join with webDir
+					requestPath := strings.TrimPrefix(path, "/")
+					if requestPath == "" {
+						requestPath = "index.html"
+					}
+					filePath := filepath.Join(webDir, requestPath)
+
+					fmt.Printf("Checking file: %s\n", filePath)
+
+					// Check if file exists
+					if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
+						// If it's index.html, inject config
+						if requestPath == "index.html" || strings.HasSuffix(requestPath, "/index.html") {
+							serveIndexHTML(w, r, filePath, config.BaseURL)
 							return
 						}
-						
-						// If path is root, serve index.html
-						path := r.URL.Path
-						if path == "/" {
-							indexPath := filepath.Join(webDir, "index.html")
-							fmt.Printf("Serving root path, checking index.html at: %s\n", indexPath)
-							if _, err := os.Stat(indexPath); err == nil {
-								fmt.Printf("Found index.html, serving...\n")
-								serveIndexHTML(w, r, indexPath, config.BaseURL)
-								return
-							} else {
-								fmt.Printf("index.html not found at %s, error: %v\n", indexPath, err)
-							}
-						}
-						
-						// For other paths, serve files directly
-						// Remove leading slash and join with webDir
-						requestPath := strings.TrimPrefix(path, "/")
-						if requestPath == "" {
-							requestPath = "index.html"
-						}
-						filePath := filepath.Join(webDir, requestPath)
-						
-						fmt.Printf("Checking file: %s\n", filePath)
-						
-						// Check if file exists
-						if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
-							// If it's index.html, inject config
-							if requestPath == "index.html" || strings.HasSuffix(requestPath, "/index.html") {
-								serveIndexHTML(w, r, filePath, config.BaseURL)
-								return
-							}
-							fmt.Printf("Found file, serving: %s\n", filePath)
-							http.ServeFile(w, r, filePath)
+						fmt.Printf("Found file, serving: %s\n", filePath)
+						http.ServeFile(w, r, filePath)
+						return
+					}
+
+					// If not found, try index.html for directory requests
+					if strings.HasSuffix(path, "/") {
+						indexPath := filepath.Join(webDir, "index.html")
+						if _, err := os.Stat(indexPath); err == nil {
+							serveIndexHTML(w, r, indexPath, config.BaseURL)
 							return
 						}
-						
-						// If not found, try index.html for directory requests
-						if strings.HasSuffix(path, "/") {
-							indexPath := filepath.Join(webDir, "index.html")
-							if _, err := os.Stat(indexPath); err == nil {
-								serveIndexHTML(w, r, indexPath, config.BaseURL)
-								return
-							}
-						}
-						
+					}
+
 					// Otherwise return 404
 					fmt.Printf("404: File not found for path: %s, webDir: %s, checked filePath: %s\n", r.URL.Path, webDir, filePath)
 					http.NotFound(w, r)
@@ -198,7 +197,7 @@ func NewHTTPServer(config *Config) (*HTTPServer, error) {
 	}
 
 	// Apply middleware
-	handler := GzipJSONMiddleware(CORSMiddleware(LoggingMiddleware(mux)))
+	handler := LoggingMiddleware(GzipJSONMiddleware(CORSMiddleware(mux)))
 
 	port := config.Port
 	if config.HTTPS && config.HTTPSPort > 0 {
@@ -256,7 +255,7 @@ func serveIndexHTML(w http.ResponseWriter, r *http.Request, indexPath string, ba
 		// Remove trailing slash if present
 		baseURL = strings.TrimSuffix(baseURL, "/")
 		configScript := fmt.Sprintf(`<script>window.__GOHTTPSERVER_CONFIG__={baseURL:"%s"};</script>`, baseURL)
-		
+
 		// Try to inject before </head>
 		if strings.Contains(htmlContent, "</head>") {
 			htmlContent = strings.Replace(htmlContent, "</head>", configScript+"</head>", 1)
