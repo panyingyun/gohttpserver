@@ -1,6 +1,7 @@
 package server
 
 import (
+	"container/list"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,11 +12,23 @@ import (
 	"gohttpserver/internal/search"
 )
 
-const listCacheTTL = 3 * time.Second
+const (
+	listCacheMaxEntries = 64
+	listCacheMaxBytes   = 64 << 20 // 64 MiB
+)
 
 type listCacheEntry struct {
-	expires time.Time
-	body    []byte
+	key        string
+	body       []byte
+	dirModTime time.Time
+}
+
+type listLRU struct {
+	maxEntries int
+	maxBytes   int
+	bytes      int
+	ll         *list.List
+	items      map[string]*list.Element
 }
 
 type listFlight struct {
@@ -38,6 +51,61 @@ type listPayload struct {
 	Files []listFile `json:"files"`
 }
 
+func newListLRU(maxEntries, maxBytes int) *listLRU {
+	return &listLRU{
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+		ll:         list.New(),
+		items:      make(map[string]*list.Element),
+	}
+}
+
+func (c *listLRU) get(key string) (listCacheEntry, bool) {
+	el, ok := c.items[key]
+	if !ok {
+		return listCacheEntry{}, false
+	}
+	c.ll.MoveToFront(el)
+	return el.Value.(listCacheEntry), true
+}
+
+func (c *listLRU) put(entry listCacheEntry) {
+	if el, ok := c.items[entry.key]; ok {
+		old := el.Value.(listCacheEntry)
+		c.bytes -= len(old.body)
+		el.Value = entry
+		c.bytes += len(entry.body)
+		c.ll.MoveToFront(el)
+		c.evict()
+		return
+	}
+	el := c.ll.PushFront(entry)
+	c.items[entry.key] = el
+	c.bytes += len(entry.body)
+	c.evict()
+}
+
+func (c *listLRU) delete(key string) {
+	el, ok := c.items[key]
+	if !ok {
+		return
+	}
+	c.remove(el)
+}
+
+func (c *listLRU) evict() {
+	for c.ll.Len() > 1 && (c.ll.Len() > c.maxEntries || c.bytes > c.maxBytes) {
+		c.remove(c.ll.Back())
+	}
+}
+
+func (c *listLRU) remove(el *list.Element) {
+	entry := el.Value.(listCacheEntry)
+	c.ll.Remove(el)
+	delete(c.items, entry.key)
+	c.bytes -= len(entry.body)
+}
+
 func listCacheKey(cleanPath string) string {
 	if cleanPath == "." {
 		return ""
@@ -45,13 +113,24 @@ func listCacheKey(cleanPath string) string {
 	return cleanPath
 }
 
-// cachedList returns a directory listing, sharing one filesystem scan across
-// concurrent requests and reusing the result for a short time.
+// cachedList returns a directory listing from the local LRU cache when the
+// directory modification time is unchanged. Concurrent misses share one scan.
 func (s *Server) cachedList(cleanPath string) ([]byte, int, error) {
 	key := listCacheKey(cleanPath)
+	fullPath := filepath.Join(s.rootDir, cleanPath)
+	info, err := os.Stat(fullPath)
+	if err != nil {
+		s.listMu.Lock()
+		s.listCache.delete(key)
+		s.listMu.Unlock()
+		return nil, http.StatusNotFound, err
+	}
+	if !info.IsDir() {
+		return nil, http.StatusBadRequest, fmt.Errorf("not a directory")
+	}
 
 	s.listMu.Lock()
-	if entry, ok := s.listCache[key]; ok && time.Now().Before(entry.expires) {
+	if entry, ok := s.listCache.get(key); ok && entry.dirModTime.Equal(info.ModTime()) {
 		body := entry.body
 		s.listMu.Unlock()
 		return body, http.StatusOK, nil
@@ -72,7 +151,9 @@ func (s *Server) cachedList(cleanPath string) ([]byte, int, error) {
 
 	s.listMu.Lock()
 	if err == nil {
-		s.listCache[key] = listCacheEntry{expires: time.Now().Add(listCacheTTL), body: body}
+		s.listCache.put(listCacheEntry{key: key, body: body, dirModTime: info.ModTime()})
+	} else {
+		s.listCache.delete(key)
 	}
 	delete(s.listInflight, key)
 	s.listMu.Unlock()
@@ -132,7 +213,7 @@ func (s *Server) invalidateListCache(cleanPath string) {
 	}
 
 	s.listMu.Lock()
-	delete(s.listCache, key)
-	delete(s.listCache, parent)
+	s.listCache.delete(key)
+	s.listCache.delete(parent)
 	s.listMu.Unlock()
 }

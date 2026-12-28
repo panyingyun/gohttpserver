@@ -39,18 +39,57 @@ func TestListCacheAndInvalidation(t *testing.T) {
 	if names := listNames(t, srv, "/"); len(names) != 0 {
 		t.Fatalf("expected empty listing, got %v", names)
 	}
-
-	if err := os.WriteFile(filepath.Join(root, "hidden.txt"), []byte("x"), 0644); err != nil {
-		t.Fatal(err)
-	}
 	if names := listNames(t, srv, "/"); len(names) != 0 {
 		t.Fatalf("cached listing should stay empty, got %v", names)
 	}
 
-	srv.invalidateListCache("hidden.txt")
+	if err := os.WriteFile(filepath.Join(root, "hidden.txt"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	names := listNames(t, srv, "/")
 	if len(names) != 1 || names[0] != "hidden.txt" {
+		t.Fatalf("listing after directory change = %v", names)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "later.txt"), []byte("y"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	srv.invalidateListCache("later.txt")
+	names = listNames(t, srv, "/")
+	if len(names) != 2 {
 		t.Fatalf("listing after invalidation = %v", names)
+	}
+}
+
+func TestListLRUEvictsLeastRecentlyUsed(t *testing.T) {
+	cache := newListLRU(2, 1<<20)
+	cache.put(listCacheEntry{key: "a", body: []byte("a")})
+	cache.put(listCacheEntry{key: "b", body: []byte("b")})
+	if _, ok := cache.get("a"); !ok {
+		t.Fatal("expected a to stay cached")
+	}
+	cache.put(listCacheEntry{key: "c", body: []byte("c")})
+	if _, ok := cache.get("b"); ok {
+		t.Fatal("expected b to be evicted")
+	}
+	if _, ok := cache.get("a"); !ok {
+		t.Fatal("expected a to remain")
+	}
+	if _, ok := cache.get("c"); !ok {
+		t.Fatal("expected c to be cached")
+	}
+}
+
+func TestListLRUEvictsWhenOverByteBudget(t *testing.T) {
+	cache := newListLRU(8, 4)
+	cache.put(listCacheEntry{key: "a", body: []byte("aa")})
+	cache.put(listCacheEntry{key: "b", body: []byte("bb")})
+	cache.put(listCacheEntry{key: "c", body: []byte("cc")})
+	if _, ok := cache.get("a"); ok {
+		t.Fatal("expected a to be evicted by the byte budget")
+	}
+	if cache.bytes > 4 {
+		t.Fatalf("cache bytes = %d", cache.bytes)
 	}
 }
 

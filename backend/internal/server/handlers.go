@@ -24,7 +24,7 @@ type Server struct {
 	pathACL   *PathACL
 
 	listMu       sync.Mutex
-	listCache    map[string]listCacheEntry
+	listCache    *listLRU
 	listInflight map[string]*listFlight
 
 	fileMu    sync.Mutex
@@ -38,7 +38,7 @@ func NewServer(rootDir string, basicAuth *BasicAuth, pathACL *PathACL) *Server {
 		rootDir:      rootDir,
 		basicAuth:    basicAuth,
 		pathACL:      pathACL,
-		listCache:    make(map[string]listCacheEntry),
+		listCache:    newListLRU(listCacheMaxEntries, listCacheMaxBytes),
 		listInflight: make(map[string]*listFlight),
 		fileCache:    make(map[string]smallFileEntry),
 	}
